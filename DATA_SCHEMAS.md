@@ -38,21 +38,23 @@ typedef struct {
   "priority": "HIGH",
   "payload_size_bytes": 1024,
   "measurements": {
+    "ecg_raw_adc": 2054,
     "ecg_rr_interval_ms": 820.0,
-    "ecg_sample_window": [2048, 2060, 2180, 3120, 2800, 2050, 2040],
+    "instant_bpm": 73.2,
+    "r_peak_detected": true,
     "leads_off_detected": false,
+    "max30102_online": true,
+    "finger_detected": true,
+    "ir_raw": 84500,
     "pulse_bpm": 74.2,
     "spo2_percent": 98.4,
-    "blood_pressure": {
-      "systolic": 118,
-      "diastolic": 78,
-      "map": 91
-    }
+    "perfusion_index": 2.15,
+    "ecg_sample_window": [2048, 2060, 2180, 3120, 2800, 2050, 2040]
   },
   "qos_requirements": {
     "max_acceptable_delay_ms": 200,
-    "required_memory_mb": 16,
-    "task_compute_cycles_mflops": 5.0
+    "required_memory_mb": 32,
+    "compute_units": 50.0
   }
 }
 ```
@@ -71,7 +73,7 @@ typedef struct {
   "node_name": "Clinic Server",
   "status": "CONNECTED",
   "authorization_token": "AUTH-CLINIC-SECURE-992",
-  "supported_tasks": ["ECG_ANALYSIS", "VITALS_FUSION", "ARRHYTHMIA_DETECTION", "NIBP_TRENDING"],
+  "supported_tasks": ["ECG_ANALYSIS", "PULSE_SPO2_PROCESS", "VITALS_FUSION"],
   "specs": {
     "processing_mflops": 5000,
     "total_memory_mb": 8192,
@@ -121,8 +123,7 @@ typedef struct {
     "heart_rate_bpm": 73.2,
     "rhythm_classification": "NORMAL_SINUS_RHYTHM",
     "arrhythmia_detected": false,
-    "spo2_status": "NORMAL",
-    "bp_category": "OPTIMAL",
+    "spo2_status": "NORMAL_OXYGENATION",
     "signal_quality_index": 0.96
   },
   "historical_data_synced_to_cloud": false

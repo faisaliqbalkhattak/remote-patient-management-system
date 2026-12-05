@@ -1,6 +1,6 @@
 """
-Sensor simulators for the IoT edge nodes (ATmega328P + ESP32).
-Generates realistic data for AD8232 ECG, MAX30102 Pulse/SpO2, and NIBP blood pressure.
+Sensor simulators for the IoT edge node (ESP32-S3).
+Generates realistic data for AD8232 ECG and MAX30102 Pulse/SpO2.
 """
 
 import math
@@ -89,36 +89,4 @@ class MockMAX30102:
             "pulse_bpm": bpm,
             "perfusion_index": round(random.uniform(1.2, 3.5), 2),
             "status": "VALID",
-        }
-
-
-class MockNIBP:
-    """
-    Simulates Non-Invasive Blood Pressure (NIBP) oscillometric measurement.
-    """
-
-    def __init__(self, sys_base: int = 120, dia_base: int = 80):
-        self.sys_base = sys_base
-        self.dia_base = dia_base
-
-    def read(self) -> Dict[str, Any]:
-        systolic = self.sys_base + random.randint(-4, 4)
-        diastolic = self.dia_base + random.randint(-3, 3)
-        mean_arterial_pressure = round((2 * diastolic + systolic) / 3, 1)
-
-        category = "NORMAL"
-        if systolic >= 140 or diastolic >= 90:
-            category = "HYPERTENSION_STAGE_2"
-        elif systolic >= 130 or diastolic >= 80:
-            category = "HYPERTENSION_STAGE_1"
-        elif systolic >= 120 and diastolic < 80:
-            category = "ELEVATED"
-
-        return {
-            "sensor": "NIBP",
-            "systolic_mmhg": systolic,
-            "diastolic_mmhg": diastolic,
-            "map_mmhg": mean_arterial_pressure,
-            "category": category,
-            "timestamp": time.time(),
         }

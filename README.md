@@ -15,7 +15,6 @@ All sensors connect exclusively to the **Left Pin Row** of the ESP32-S3 developm
 * **`GPIO5` & `GPIO6`:** AD8232 `LO+` & `LO-` Leads-off detach alerts.
 * **`GPIO8` & `GPIO9`:** MAX30102 Hardware I2C bus (`SDA`, `SCL`).
 * **`GPIO10`:** MAX30102 FIFO Data-Ready Interrupt (`INT`).
-* **`GPIO16` & `GPIO17`:** NIBP Blood Pressure Hardware UART1 (`RX1`, `TX1`).
 
 Complete electrical specifications and diagrams are detailed in [HARDWARE_PINOUT_GUIDE.md](HARDWARE_PINOUT_GUIDE.md).
 
@@ -41,11 +40,13 @@ project-code/
 │   ├── __init__.py           # Package exports
 │   ├── models.py             # Data entities (FogNode, HealthTask, SimulationResult)
 │   ├── lfns_engine.py        # Selection algorithms (LFNS, Nearest-Node, Round-Robin)
-│   ├── mock_sensors.py       # Realistic AD8232 ECG, MAX30102 PPG, and NIBP simulators
+│   ├── fog_runtime.py        # Real-time Fog Cluster runtime, clinical DSP & async Cloud sync
+│   ├── mock_sensors.py       # Realistic AD8232 ECG and MAX30102 PPG simulators
 │   ├── numerical_example.py  # Verification of the LFNS numerical model (62.07% reduction)
 │   └── simulation.py         # Full benchmark across core scenarios (light/heavy, busy, slow, disconnect)
+├── gateway_server.py         # Live Wi-Fi HTTP Gateway Server + Clinician Web Dashboard (:8080)
 ├── firmware/
-│   └── esp32_gateway_client/ # Unified ESP32-S3 dual-core FreeRTOS C++ firmware
+│   └── esp32_gateway_client/ # Complete ESP32-S3 dual-core FreeRTOS C++ firmware (zero external libs)
 └── README.md                 # Project documentation
 ```
 
@@ -69,17 +70,15 @@ Executes discrete-event simulations for the 4 core test scenarios (Medium/Heavy 
 python core/simulation.py
 ```
 
-### 3. Test the Synthetic Sensors
-```python
-from core.mock_sensors import MockAD8232ECG, MockMAX30102, MockNIBP
+### 3. Start the Live Wi-Fi Gateway & Web Dashboard (for ESP32-S3 Hardware)
+```bash
+py gateway_server.py
+```
+Open `http://localhost:8080` in your browser, copy the printed `http://<YOUR_LAPTOP_IP>:8080/api/v1/telemetry/request` URL into `firmware/esp32_gateway_client/esp32_gateway_client.ino`, set your Wi-Fi SSID/password, and flash the **ESP32-S3 Dev Module** in Arduino IDE (no external libraries needed).
 
-ecg = MockAD8232ECG().generate_window()
-spo2 = MockMAX30102().read()
-bp = MockNIBP().read()
-
-print("ECG RR-interval:", ecg["rr_interval_ms"])
-print("Pulse & SpO2:", spo2)
-print("Blood Pressure:", bp)
+To dry-run the dashboard with synthetic packets before powering on the ESP32-S3:
+```bash
+py gateway_server.py --simulate-esp32
 ```
 
 ---
@@ -100,8 +99,8 @@ To achieve clean, compact breadboard wiring without crossover wires spanning acr
           AD8232 LO- (In) | GPIO6           | GPIO42
                           | GPIO7           | GPIO41
                           | GPIO15          | GPIO40
-          NIBP UART1 RX   | GPIO16 (U1RXD)  | GPIO39
-          NIBP UART1 TX   | GPIO17 (U1TXD)  | GPIO38
+                          | GPIO16          | GPIO39
+                          | GPIO17          | GPIO38
                           | GPIO18          | GPIO37
       MAX30102 SDA (I2C)  | GPIO8 (I2C_SDA) | GPIO36
                           | GPIO3           | GPIO35

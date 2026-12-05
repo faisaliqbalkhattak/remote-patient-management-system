@@ -4,7 +4,7 @@
 
 This document specifies the hardware connections and pin functions for the **Single-MCU ESP32-S3** architecture in the **Latency-Aware Fog Node Selection (LFNS)** Remote Health Tracking System.
 
-The ATmega328P has been removed from the architecture. All analog bio-potential digitization, R-peak detection, I2C optical pulse oximetry, blood pressure aggregation, and Wi-Fi transmissions are handled exclusively by **one ESP32-S3 Development Board**.
+The ATmega328P has been removed from the architecture. All analog bio-potential digitization, R-peak detection, I2C optical pulse oximetry, and Wi-Fi transmissions are handled exclusively by **one ESP32-S3 Development Board**.
 
 Furthermore, **all sensors are wired exclusively to the Left Row of Pins of the ESP32-S3** to ensure clean, side-by-side breadboard wiring without crossover jumpers.
 
@@ -35,8 +35,6 @@ Here is why:
    * The ESP32-S3 GPIO matrix allows hardware I2C to be mapped to **`GPIO8` (SDA)** and **`GPIO9` (SCL)** without any bus degradation.
 4. **Hardware Interrupt for FIFO:**
    * **`GPIO10`** supports external falling-edge interrupts for the MAX30102 data-ready line (`INT`).
-5. **Hardware UART for NIBP:**
-   * **`GPIO16` (RX1)** and **`GPIO17` (TX1)** provide dedicated Hardware UART1 for blood pressure readings.
 
 ---
 
@@ -78,16 +76,6 @@ The rear silkscreen of the HW-805 module features two 4-pin headers:
 
 ---
 
-### C. NIBP (Blood Pressure) Interface
-
-| Pin Label | Type | Description | Connected ESP32-S3 Pin (Left Side) | Role in System |
-|---|---|---|---|---|
-| **TX** | Digital Out | NIBP UART Transmit | **`GPIO16` (Pin 9, U1RXD)** | Receives systolic, diastolic, and MAP readings. |
-| **RX** | Digital In | NIBP UART Receive | **`GPIO17` (Pin 10, U1TXD)** | Sends command triggers (start inflation, abort). |
-| **GND** | Power | Ground | **`GND` (Pin 22)** | Common ground. |
-
----
-
 ## 3. Complete Single-Side Breadboard Wiring Map
 
 Every single wire connects to the **Left Header** of the ESP32-S3:
@@ -102,8 +90,8 @@ Every single wire connects to the **Left Header** of the ESP32-S3:
 | **6** | `GPIO6` | **AD8232 `LO-`** | **Leads-Off Left Detach Alert** |
 | **7** | `GPIO7` | Spare / Optional AD8232 `SDN` | Sleep mode control |
 | **8** | `GPIO15` | Spare GPIO | Available |
-| **9** | `GPIO16` | **NIBP `TX`** | **Hardware UART1 RX** |
-| **10** | `GPIO17` | **NIBP `RX`** | **Hardware UART1 TX** |
+| **9** | `GPIO16` | Spare GPIO | Available |
+| **10** | `GPIO17` | Spare GPIO | Available |
 | **11** | `GPIO18` | Spare GPIO | Available |
 | **12** | `GPIO8` | **MAX30102 `SDA`** | **Hardware I2C Data** |
 | **13** | `GPIO3` | Spare ADC1 pin | Available |

@@ -5,9 +5,8 @@
 
 1. **Integrated Perception & Edge Tier (Single ESP32-S3):**
    * **AD8232 ECG Sensor:** Sampled directly by ESP32-S3 ADC1 at 250 Hz on Core 0. R-peak detection executed via FreeRTOS high-priority task.
-   * **MAX30102 Pulse Oximeter:** Read directly via Hardware I2C Master on Core 1.
-   * **NIBP Module:** Interfaced via Hardware UART1 (`GPIO16/GPIO17`) on Core 1.
-   * **Telemetry Aggregator & Wi-Fi Transmitter:** FreeRTOS Wi-Fi task assembling and streaming JSON requests.
+   * **MAX30102 Pulse Oximeter:** Read directly via Hardware I2C Master (`GPIO8/GPIO9`, interrupt `GPIO10`) on Core 1.
+   * **Telemetry Aggregator, Local Ring Buffer & Wi-Fi Transmitter:** FreeRTOS Wi-Fi task assembling and streaming JSON requests to the Local Gateway.
 2. **Access & Gateway Tier:** Local Wi-Fi Gateway running the LFNS decision engine, connection manager, load tracker, and local cache.
 3. **Fog Computing Tier:** Heterogeneous fog nodes (F1: Ward Gateway, F2: Caregiver Tablet, F3: Clinic Server, F4: Hospital Server) executing task queues.
 4. **Cloud & Presentation Tier:** Cloud database for long-term historical records; Web/Mobile dashboard for real-time clinician monitoring.
@@ -29,8 +28,8 @@ To achieve clean, compact breadboard wiring without crossover wires spanning acr
           AD8232 LO- (In) | GPIO6           | GPIO42
                           | GPIO7           | GPIO41
                           | GPIO15          | GPIO40
-          NIBP UART1 RX   | GPIO16 (U1RXD)  | GPIO39
-          NIBP UART1 TX   | GPIO17 (U1TXD)  | GPIO38
+                          | GPIO16          | GPIO39
+                          | GPIO17          | GPIO38
                           | GPIO18          | GPIO37
       MAX30102 SDA (I2C)  | GPIO8 (I2C_SDA) | GPIO36
                           | GPIO3           | GPIO35
@@ -50,8 +49,7 @@ To achieve clean, compact breadboard wiring without crossover wires spanning acr
 1. **Wi-Fi + ADC Independence:** `GPIO4` belongs to **ADC1** (`ADC1_CH3`). On the ESP32-S3 architecture, **ADC1 can be sampled continuously while Wi-Fi is actively transmitting** (unlike ADC2, which is disabled during Wi-Fi packet transmission).
 2. **I2C Routing:** ESP32-S3 features an internal GPIO matrix, allowing Hardware I2C (Wire) to bind to `GPIO8` (SDA) and `GPIO9` (SCL) with zero performance degradation.
 3. **Interrupt Pin:** `GPIO10` supports external falling-edge interrupts with an internal pull-up, perfectly matching the open-drain active-LOW `INT` of the MAX30102.
-4. **Secondary UART:** `GPIO16` and `GPIO17` provide dedicated Hardware UART1 for NIBP or debugging without interfering with primary programming UART0 (`GPIO43/44`).
-5. **Direct Power Accessibility:** Both `3.3V` (Pins 1 & 2) and `GND` (Pin 22) are present on the exact same row!
+4. **Direct Power Accessibility:** Both `3.3V` (Pins 1 & 2) and `GND` (Pin 22) are present on the exact same row!
 
 ---
 
