@@ -34,154 +34,428 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LFNS Remote Health Tracking — Live ESP32-S3 & Fog Gateway</title>
+<title>LFNS Clinician Telemetry Gateway</title>
 <style>
   :root {
-    --bg: #0f172a; --panel: #1e293b; --border: #334155;
-    --text: #f1f5f9; --muted: #94a3b8;
-    --green: #22c55e; --amber: #f59e0b; --red: #ef4444; --cyan: #38bdf8; --purple: #a855f7;
+    --bg: #ffffff;
+    --panel: #ffffff;
+    --border: #d1d5db;
+    --border-subtle: #e5e7eb;
+    --text: #111827;
+    --muted: #4b5563;
+    --dim: #6b7280;
+    --accent-green: #15803d;
+    --accent-blue: #1d4ed8;
+    --accent-amber: #b45309;
+    --accent-red: #dc2626;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 18px; }
-  .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
-  .header h1 { font-size: 1.25rem; font-weight: 700; }
-  .sub { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
-  .badge { padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
-  .badge.ok { background: rgba(34,197,94,0.16); color: #4ade80; border: 1px solid rgba(34,197,94,0.4); }
-  .badge.wait { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); }
-  .grid-top { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; margin-bottom: 14px; }
-  @media (max-width: 980px) { .grid-top { grid-template-columns: 1fr; } }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-  .card-title { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; }
-  .vitals-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
-  @media (max-width: 650px) { .vitals-grid { grid-template-columns: repeat(2, 1fr); } }
-  .vital-box { background: rgba(15,23,42,0.65); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
-  .vital-label { font-size: 0.75rem; color: var(--muted); }
-  .vital-val { font-size: 1.45rem; font-weight: 700; margin-top: 3px; }
-  .vital-sub { font-size: 0.73rem; color: var(--muted); margin-top: 3px; }
-  canvas { width: 100%; height: 115px; background: #090e1a; border: 1px solid var(--border); border-radius: 8px; display: block; }
-  .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
-  button { background: #2563eb; color: white; border: none; padding: 7px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: opacity 0.15s; }
-  button:hover { opacity: 0.9; }
-  button.sec { background: #334155; }
-  button.warn { background: #d97706; }
-  button.danger { background: #dc2626; }
-  button.active-sc { outline: 2px solid #38bdf8; background: #0284c7; }
-  .nodes-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
-  @media (max-width: 900px) { .nodes-grid { grid-template-columns: repeat(2, 1fr); } }
-  .node-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-  .node-card.down { opacity: 0.55; border-color: var(--red); }
-  .node-hdr { display: flex; justify-content: space-between; font-weight: 700; font-size: 0.92rem; margin-bottom: 6px; }
-  .node-row { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
-  .node-row span:last-child { color: var(--text); font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; }
-  .pill { padding: 2px 7px; border-radius: 4px; font-weight: 600; font-size: 0.73rem; background: rgba(56,189,248,0.16); color: #38bdf8; }
-  .pos { color: #4ade80; font-weight: 700; }
-  .df-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .df-form label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
-  .df-form input { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 0.8rem; outline: none; }
-  .df-form input:focus { border-color: var(--cyan); }
-  #dfHost { width: 190px; } #dfPort { width: 92px; }
-  code { background: #0f172a; padding: 1px 5px; border-radius: 4px; font-size: 0.75rem; color: var(--cyan); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 18px 22px;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-bottom: 14px;
+    border-bottom: 2px solid #111827;
+    margin-bottom: 16px;
+  }
+  .header h1 {
+    font-size: 1.28rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--text);
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 0.86rem;
+    margin-top: 3px;
+  }
+  .status-badge {
+    font-size: 0.82rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    background: #f9fafb;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .status-badge.live {
+    border-color: var(--accent-green);
+    color: var(--accent-green);
+    background: #f0fdf4;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    background: #f9fafb;
+    border: 1px solid var(--border);
+  }
+  .controls-label {
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 700;
+    color: var(--text);
+    margin-right: 4px;
+  }
+  button {
+    background: #ffffff;
+    color: #111827;
+    border: 1px solid #9ca3af;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    font-family: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button:hover {
+    background: #f3f4f6;
+    border-color: #111827;
+  }
+  button.active-sc {
+    background: #111827;
+    color: #ffffff;
+    border-color: #111827;
+    font-weight: 700;
+  }
+  button.action-btn {
+    border-style: dashed;
+    border-color: #4b5563;
+    margin-left: 4px;
+  }
+
+  .df-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .df-form label {
+    font-size: 0.8rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .df-form input {
+    background: #ffffff;
+    color: var(--text);
+    border: 1px solid #9ca3af;
+    padding: 5px 10px;
+    font-size: 0.82rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    outline: none;
+  }
+  .df-form input:focus {
+    border-color: #111827;
+  }
+  #dfHost { width: 185px; }
+  #dfPort { width: 90px; }
+  code {
+    background: #f3f4f6;
+    border: 1px solid var(--border-subtle);
+    padding: 1px 5px;
+    font-size: 0.78rem;
+    color: var(--accent-blue);
+  }
+
+  .grid-top {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 960px) { .grid-top { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 14px 16px;
+  }
+  .card-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 700;
+    color: var(--text);
+    padding-bottom: 8px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .card-hdr span:last-child {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .vitals-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 640px) { .vitals-row { grid-template-columns: repeat(2, 1fr); } }
+
+  .vital-item {
+    border: 1px solid var(--border-subtle);
+    background: #f9fafb;
+    padding: 10px;
+  }
+  .vital-item .v-label {
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .vital-item .v-val {
+    font-size: 1.65rem;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    margin-top: 3px;
+    color: var(--text);
+    letter-spacing: -0.02em;
+  }
+  .vital-item .v-sub {
+    font-size: 0.76rem;
+    color: var(--dim);
+    margin-top: 3px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  /* Subtle Distinct Accent Colors */
+  .c-green { color: var(--accent-green) !important; }
+  .c-blue  { color: var(--accent-blue) !important; }
+  .c-amber { color: var(--accent-amber) !important; }
+  .c-red   { color: var(--accent-red) !important; }
+
+  .ecg-wrap {
+    position: relative;
+  }
+  canvas {
+    width: 100%;
+    height: 190px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    display: block;
+  }
+  .ecg-time-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-top: 5px;
+    padding: 0 2px;
+  }
+
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .nodes-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 850px) { .nodes-grid { grid-template-columns: repeat(2, 1fr); } }
+
+  .node-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 12px;
+    font-size: 0.82rem;
+  }
+  .node-box.down {
+    border-color: #9ca3af;
+    background: #f3f4f6;
+    color: var(--muted);
+  }
+  .node-top {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 700;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+    text-transform: uppercase;
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    color: var(--text);
+  }
+  .node-line {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.78rem;
+  }
+  .node-line span:first-child { color: var(--muted); }
+  .node-line span:last-child { font-weight: 600; color: var(--text); }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.81rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    background: #ffffff;
+    color: var(--text);
+  }
+  th, td {
+    text-align: left;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  th {
+    color: var(--text);
+    font-weight: 700;
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    background: #f3f4f6;
+    border-bottom: 2px solid var(--border);
+  }
+  tbody tr:hover {
+    background: #f9fafb;
+  }
+  .mono-bold {
+    font-weight: 700;
+    color: var(--accent-blue);
+  }
+  .cache-tag {
+    font-size: 0.68rem;
+    padding: 1px 4px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    margin-left: 4px;
+  }
 </style>
 </head>
 <body>
+
   <div class="header">
     <div>
-      <h1>Latency-Aware Fog Node Selection (LFNS) — Live Gateway & Clinician Dashboard</h1>
-      <div class="sub">Edge: Single ESP32-S3 (AD8232 ECG on GPIO4/5/6 + MAX30102 SpO2/Pulse on GPIO8/9/10)</div>
+      <h1>LFNS Clinical Telemetry Gateway</h1>
+      <div class="sub">Edge Hardware: ESP32-S3 | Sensors: AD8232 ECG (GPIO4/5/6), MAX30102 Optical PPG (GPIO8/9/10)</div>
     </div>
-    <div id="espBadge" class="badge wait">Waiting for ESP32-S3...</div>
+    <div id="espBadge" class="status-badge">WAITING FOR ESP32-S3...</div>
   </div>
 
   <div class="controls">
-    <span style="font-size:0.8rem;color:var(--muted);font-weight:600;">Fog Scenario:</span>
-    <button id="sc_normal" class="sec" onclick="setScenario('normal')">1. Normal LAN</button>
-    <button id="sc_worked_example" class="sec" onclick="setScenario('worked_example')">2. Worked Example (62.07%)</button>
-    <button id="sc_f1_busy" class="sec" onclick="setScenario('f1_busy')">3. F1 Busy Ward</button>
-    <button id="sc_f1_slow_wifi" class="sec" onclick="setScenario('f1_slow_wifi')">4. F1 Slow Wi-Fi</button>
-    <button id="sc_f1_disconnected" class="warn" onclick="setScenario('f1_disconnected')">5. Disconnect F1</button>
-    <button id="sc_all_down" class="danger" onclick="setScenario('all_down')">6. All Fog Down (Test ESP32 Buffer)</button>
-    <button onclick="injectBurst()">+ Ward Traffic Burst</button>
-    <button class="sec" onclick="sendMockPacket()">+ Send 1 Test Packet</button>
+    <span class="controls-label">Fog Scenario:</span>
+    <button id="sc_normal" onclick="setScenario('normal')">1. Normal LAN</button>
+    <button id="sc_worked_example" onclick="setScenario('worked_example')">2. Worked Ex. (62%)</button>
+    <button id="sc_f1_busy" onclick="setScenario('f1_busy')">3. F1 Busy Ward</button>
+    <button id="sc_f1_slow_wifi" onclick="setScenario('f1_slow_wifi')">4. F1 Slow Wi-Fi</button>
+    <button id="sc_f1_disconnected" onclick="setScenario('f1_disconnected')">5. Disconnect F1</button>
+    <button id="sc_all_down" onclick="setScenario('all_down')">6. All Fog Down</button>
+    <button class="action-btn" onclick="injectBurst()">+ Burst Traffic</button>
+    <button class="action-btn" onclick="sendMockPacket()">+ 1 Test Packet</button>
   </div>
 
   <div class="card" style="margin-bottom: 14px;">
-    <div class="card-title">
-      <span>Doctor Frontend Link (Direct ESP32 Telemetry)</span>
-      <span id="dfStatus" style="color:var(--muted);font-weight:600;text-transform:none;letter-spacing:0;">Disabled</span>
+    <div class="card-hdr">
+      <span>Doctor Frontend Link (Direct ESP32 Telemetry Mirror)</span>
+      <span id="dfStatus">DISABLED</span>
     </div>
     <div class="df-form">
-      <label for="dfHost">Doctor Frontend IP</label>
+      <label for="dfHost">Doctor Frontend IP:</label>
       <input id="dfHost" type="text" placeholder="192.168.1.50" autocomplete="off" spellcheck="false">
-      <label for="dfPort">Port</label>
+      <label for="dfPort">Port:</label>
       <input id="dfPort" type="number" min="1" max="65535" placeholder="3000">
       <button onclick="saveDoctorFrontend()">Save &amp; Push to ESP32</button>
-      <button class="sec" onclick="disableDoctorFrontend()">Disable</button>
+      <button onclick="disableDoctorFrontend()">Disable</button>
       <span id="dfMsg" class="sub" style="margin-top:0;"></span>
     </div>
-    <div class="sub" style="margin-top:8px;">The ESP32 reads this address from each gateway ACK and posts every packet to both the gateway and <code>http://&lt;IP&gt;:&lt;PORT&gt;/api/v1/telemetry/request</code> on the doctor frontend.</div>
+    <div class="sub" style="margin-top:6px;">ESP32 reads this address from each gateway ACK and mirrors telemetry to <code>http://&lt;IP&gt;:&lt;PORT&gt;/api/v1/telemetry/request</code>.</div>
   </div>
 
   <div class="grid-top">
     <div class="card">
-      <div class="card-title">
-        <span>Live Patient Vitals (ESP32-S3 Hardware Stream)</span>
-        <span id="clinicalBanner" style="color:var(--cyan);font-weight:600;">--</span>
+      <div class="card-hdr">
+        <span>Live Patient Telemetry &amp; Continuous ECG Strip</span>
+        <span id="clinicalBanner">STANDBY</span>
       </div>
-      <div class="vitals-grid">
-        <div class="vital-box">
-          <div class="vital-label">AD8232 ECG Rate</div>
-          <div class="vital-val" id="vEcgBpm" style="color:var(--green);">-- BPM</div>
-          <div class="vital-sub" id="vEcgSub">RR: -- ms</div>
+      <div class="vitals-row">
+        <div class="vital-item">
+          <div class="v-label">AD8232 ECG</div>
+          <div class="v-val" id="vEcgBpm">--</div>
+          <div class="v-sub" id="vEcgSub">RR: -- ms</div>
         </div>
-        <div class="vital-box">
-          <div class="vital-label">MAX30102 SpO2</div>
-          <div class="vital-val" id="vSpo2" style="color:var(--cyan);">-- %</div>
-          <div class="vital-sub" id="vSpo2Sub">Optical Sensor</div>
+        <div class="vital-item">
+          <div class="v-label">MAX30102 SpO2</div>
+          <div class="v-val" id="vSpo2">--</div>
+          <div class="v-sub" id="vSpo2Sub">SENSOR READY</div>
         </div>
-        <div class="vital-box">
-          <div class="vital-label">MAX30102 Pulse</div>
-          <div class="vital-val" id="vPulseBpm" style="color:var(--purple);">-- BPM</div>
-          <div class="vital-sub" id="vPiSub">PI: -- %</div>
+        <div class="vital-item">
+          <div class="v-label">Pulse Rate</div>
+          <div class="v-val" id="vPulseBpm">--</div>
+          <div class="v-sub" id="vPiSub">PI: -- %</div>
         </div>
-        <div class="vital-box">
-          <div class="vital-label">Sensor Contact</div>
-          <div class="vital-val" id="vContact" style="font-size:1.0rem;margin-top:8px;">--</div>
-          <div class="vital-sub" id="vBufSub">ESP32 Buffer: 0</div>
+        <div class="vital-item">
+          <div class="v-label">Electrode Contact</div>
+          <div class="v-val" id="vContact" style="font-size:1.05rem;margin-top:6px;">--</div>
+          <div class="v-sub" id="vBufSub">BUFFER: 0</div>
         </div>
       </div>
-      <canvas id="ecgCanvas" width="680" height="115"></canvas>
+      <div class="ecg-wrap">
+        <canvas id="ecgCanvas" width="800" height="190"></canvas>
+        <div class="ecg-time-footer">
+          <span>Sweep: 4.0s Continuous Window (125 Hz Filtered)</span>
+          <span id="ecgClockLabel">Updated: --:--:--</span>
+        </div>
+      </div>
     </div>
 
     <div class="card">
-      <div class="card-title">
-        <span>LFNS Performance vs. Baselines</span>
-        <span id="cloudCount">Cloud Synced: 0</span>
+      <div class="card-hdr">
+        <span>LFNS Latency Benchmarks vs. Baselines</span>
+        <span id="cloudCount">SYNCED: 0</span>
       </div>
-      <div class="kpi-grid">
-        <div class="vital-box">
-          <div class="vital-label">Mean LFNS Response</div>
-          <div class="vital-val" id="kLfns" style="color:var(--green);">0.0 ms</div>
-          <div class="vital-sub" id="kE2e">Mean E2E: 0.0 ms</div>
+      <div class="kpi-row">
+        <div class="vital-item">
+          <div class="v-label">Mean LFNS Response</div>
+          <div class="v-val c-blue" id="kLfns">0.0 ms</div>
+          <div class="v-sub" id="kE2e">E2E: 0.0 ms</div>
         </div>
-        <div class="vital-box">
-          <div class="vital-label">Nearest-Node Baseline</div>
-          <div class="vital-val" id="kNear" style="color:var(--amber);">0.0 ms</div>
-          <div class="vital-sub" id="kRr">Round-Robin: 0.0 ms</div>
+        <div class="vital-item">
+          <div class="v-label">Nearest-Node Baseline</div>
+          <div class="v-val c-amber" id="kNear">0.0 ms</div>
+          <div class="v-sub" id="kRr">RR: 0.0 ms</div>
         </div>
-        <div class="vital-box">
-          <div class="vital-label">Latency Reduction</div>
-          <div class="vital-val" id="kRed" style="color:var(--cyan);">0.0 %</div>
-          <div class="vital-sub">vs. Nearest-Node</div>
+        <div class="vital-item">
+          <div class="v-label">Latency Reduction</div>
+          <div class="v-val c-green" id="kRed">0.0 %</div>
+          <div class="v-sub">vs Nearest-Node</div>
         </div>
-        <div class="vital-box">
-          <div class="vital-label">Requests Processed</div>
-          <div class="vital-val" id="kTotal">0</div>
-          <div class="vital-sub" id="kFail">Failed/Held: 0</div>
+        <div class="vital-item">
+          <div class="v-label">Requests &amp; Node Lease Cache</div>
+          <div class="v-val" id="kTotal">0</div>
+          <div class="v-sub" id="kFail">CACHE HITS: 0 | HELD: 0</div>
         </div>
       </div>
     </div>
@@ -190,20 +464,23 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <div class="nodes-grid" id="nodesGrid"></div>
 
   <div class="card">
-    <div class="card-title"><span>Live Gateway LFNS Dispatch & Latency Trace</span></div>
-    <div style="overflow-x:auto;">
+    <div class="card-hdr">
+      <span>Gateway Dispatch &amp; Latency Log</span>
+      <span>REAL-TIME DISPATCH TRACE</span>
+    </div>
+    <div class="table-wrap">
       <table>
         <thead>
           <tr>
             <th>Req ID</th>
-            <th>Task Stream</th>
+            <th>Task</th>
             <th>Selected Fog</th>
             <th>T_dev</th>
             <th>T_net</th>
             <th>T_queue</th>
             <th>T_proc</th>
-            <th>LFNS Resp</th>
-            <th>Nearest Resp</th>
+            <th>LFNS</th>
+            <th>Nearest</th>
             <th>Reduction</th>
             <th>Clinical Output</th>
           </tr>
@@ -216,34 +493,154 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <script>
 const canvas = document.getElementById('ecgCanvas');
 const ctx = canvas.getContext('2d');
-let waveHistory = new Array(192).fill(2048);
 
-function drawWaveform(newWindow) {
-  if (Array.isArray(newWindow) && newWindow.length > 0) {
-    waveHistory = waveHistory.concat(newWindow).slice(-192);
+// Continuous 60 FPS ECG Strip Engine:
+// 4.0 seconds display @ 125 Hz = 500 samples visible on screen.
+const DISPLAY_SAMPLES = 500;
+const DISPLAY_SECONDS = 4.0;
+let displayWave = new Array(DISPLAY_SAMPLES).fill(2048);
+let pendingQueue = [];
+let lastIngestedReqId = null;
+let lastFrameTime = performance.now();
+let sampleAccumulator = 0.0;
+
+// Smooth EMA vertical scale trackers (prevents abrupt vertical jumping)
+let smoothMinV = 1900.0;
+let smoothMaxV = 2200.0;
+
+function enqueuePacketWaveform(reqId, sampleWindow) {
+  if (!reqId || reqId === lastIngestedReqId) {
+    return; // Deduplicate: never append the same packet twice!
   }
-  ctx.fillStyle = '#090e1a';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  lastIngestedReqId = reqId;
+  if (!Array.isArray(sampleWindow) || sampleWindow.length === 0) {
+    return;
+  }
+  for (let i = 0; i < sampleWindow.length; i++) {
+    pendingQueue.push(Number(sampleWindow[i]) || 2048);
+  }
+  // Cap backlog if browser tab was backgrounded so trace catches up cleanly
+  if (pendingQueue.length > 250) {
+    pendingQueue = pendingQueue.slice(-125);
+  }
+  const now = new Date();
+  document.getElementById('ecgClockLabel').textContent =
+    'Live Time: ' + now.toLocaleTimeString([], {hour12: false}) + '.' + String(Math.floor(now.getMilliseconds() / 100));
+}
 
-  ctx.strokeStyle = '#1e293b';
+function renderContinuousECG(nowTs) {
+  const dtSec = Math.min(0.1, Math.max(0.0, (nowTs - lastFrameTime) / 1000.0));
+  lastFrameTime = nowTs;
+
+  // Drain pendingQueue smoothly at ~125 samples/sec (adaptive slightly if queue builds up)
+  if (pendingQueue.length > 0) {
+    let drainRate = 125.0;
+    if (pendingQueue.length > 95) drainRate = 165.0;
+    else if (pendingQueue.length > 65) drainRate = 138.0;
+    else if (pendingQueue.length < 20) drainRate = 112.0;
+
+    sampleAccumulator += dtSec * drainRate;
+    const pullCount = Math.min(pendingQueue.length, Math.floor(sampleAccumulator));
+    if (pullCount > 0) {
+      sampleAccumulator -= pullCount;
+      const chunk = pendingQueue.splice(0, pullCount);
+      displayWave = displayWave.concat(chunk).slice(-DISPLAY_SAMPLES);
+    }
+  }
+
+  const W = canvas.width;
+  const padBottom = 26; // Reserved strip at bottom for time axis ticks & labels
+  const plotH = canvas.height - padBottom;
+
+  // 1. Clean white background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, canvas.height);
+
+  // 2. Medical ECG grid (minor & major divisions)
+  ctx.strokeStyle = '#f1f5f9';
   ctx.lineWidth = 1;
-  for (let y = 25; y < canvas.height; y += 25) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+  for (let y = 20; y < plotH; y += 20) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  const minorStepX = W / 20; // 0.2s minor grid
+  for (let i = 1; i < 20; i++) {
+    const gx = Math.round(i * minorStepX) + 0.5;
+    ctx.strokeStyle = (i % 5 === 0) ? '#e2e8f0' : '#f1f5f9';
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, plotH); ctx.stroke();
   }
 
-  let minV = Math.min(...waveHistory), maxV = Math.max(...waveHistory);
-  if (maxV - minV < 120) { minV = 1900; maxV = 2200; }
-
-  ctx.strokeStyle = '#22c55e';
-  ctx.lineWidth = 2;
+  // Axis separator line
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  for (let i = 0; i < waveHistory.length; i++) {
-    const x = (i / (waveHistory.length - 1)) * canvas.width;
-    const norm = (waveHistory[i] - minV) / (maxV - minV);
-    const y = canvas.height - 12 - norm * (canvas.height - 24);
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
+  ctx.moveTo(0, plotH);
+  ctx.lineTo(W, plotH);
   ctx.stroke();
+
+  // 3. Time Axis Ticks & Labels below ECG (-4.0s .. 0.0s Now)
+  ctx.fillStyle = '#4b5563';
+  ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+  const majorTicks = [
+    {frac: 0.00, label: '-4.0s', align: 'left'},
+    {frac: 0.25, label: '-3.0s', align: 'center'},
+    {frac: 0.50, label: '-2.0s', align: 'center'},
+    {frac: 0.75, label: '-1.0s', align: 'center'},
+    {frac: 1.00, label: '0.0s (Now)', align: 'right'}
+  ];
+  for (const t of majorTicks) {
+    const tx = t.frac * W;
+    ctx.strokeStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.moveTo(Math.min(W - 1, Math.max(1, tx)), plotH);
+    ctx.lineTo(Math.min(W - 1, Math.max(1, tx)), plotH + 5);
+    ctx.stroke();
+
+    ctx.textAlign = t.align;
+    const labelX = t.align === 'left' ? 4 : (t.align === 'right' ? W - 4 : tx);
+    ctx.fillText(t.label, labelX, plotH + 18);
+  }
+
+  // 4. Smooth vertical auto-ranging (prevents sudden vertical frame jumps)
+  let rawMin = Infinity, rawMax = -Infinity;
+  for (let i = 0; i < displayWave.length; i++) {
+    const v = displayWave[i];
+    if (v < rawMin) rawMin = v;
+    if (v > rawMax) rawMax = v;
+  }
+  if (rawMax - rawMin < 140) {
+    const mid = 0.5 * (rawMax + rawMin);
+    rawMin = mid - 120;
+    rawMax = mid + 120;
+  }
+  smoothMinV = 0.88 * smoothMinV + 0.12 * rawMin;
+  smoothMaxV = 0.88 * smoothMaxV + 0.12 * rawMax;
+  const span = Math.max(120.0, smoothMaxV - smoothMinV);
+
+  // 5. Continuous Catmull-Rom / Quadratic midpoint smoothed green ECG curve
+  ctx.strokeStyle = '#16a34a';
+  ctx.lineWidth = 2.1;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+
+  const ptsX = new Array(DISPLAY_SAMPLES);
+  const ptsY = new Array(DISPLAY_SAMPLES);
+  for (let i = 0; i < DISPLAY_SAMPLES; i++) {
+    ptsX[i] = (i / (DISPLAY_SAMPLES - 1)) * W;
+    const norm = Math.max(0.0, Math.min(1.0, (displayWave[i] - smoothMinV) / span));
+    ptsY[i] = (plotH - 12) - norm * (plotH - 24);
+  }
+
+  ctx.moveTo(ptsX[0], ptsY[0]);
+  for (let i = 1; i < DISPLAY_SAMPLES - 1; i++) {
+    const midX = 0.5 * (ptsX[i] + ptsX[i + 1]);
+    const midY = 0.5 * (ptsY[i] + ptsY[i + 1]);
+    ctx.quadraticCurveTo(ptsX[i], ptsY[i], midX, midY);
+  }
+  ctx.lineTo(ptsX[DISPLAY_SAMPLES - 1], ptsY[DISPLAY_SAMPLES - 1]);
+  ctx.stroke();
+
+  requestAnimationFrame(renderContinuousECG);
 }
 
 async function setScenario(sc) {
@@ -284,12 +681,12 @@ async function saveDoctorFrontend() {
   dfMsgEl.style.color = 'var(--muted)';
   if (!host) {
     dfMsgEl.textContent = 'Enter the doctor frontend IP address.';
-    dfMsgEl.style.color = 'var(--amber)';
+    dfMsgEl.style.color = 'var(--accent-amber)';
     return;
   }
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     dfMsgEl.textContent = 'Enter a port from 1 to 65535.';
-    dfMsgEl.style.color = 'var(--amber)';
+    dfMsgEl.style.color = 'var(--accent-amber)';
     return;
   }
   try {
@@ -300,16 +697,16 @@ async function saveDoctorFrontend() {
     const data = await res.json();
     if (!res.ok) {
       dfMsgEl.textContent = data.error || 'Could not save the address.';
-      dfMsgEl.style.color = 'var(--amber)';
+      dfMsgEl.style.color = 'var(--accent-amber)';
       return;
     }
     dfDirty = false;
-    dfMsgEl.textContent = `Link active. ESP32 will push to ${data.endpoint} on its next packet.`;
-    dfMsgEl.style.color = '#4ade80';
+    dfMsgEl.textContent = `Active: mirroring to ${data.endpoint}`;
+    dfMsgEl.style.color = 'var(--accent-green)';
     refreshState();
   } catch (e) {
     dfMsgEl.textContent = 'Could not reach the gateway.';
-    dfMsgEl.style.color = 'var(--amber)';
+    dfMsgEl.style.color = 'var(--accent-red)';
   }
 }
 
@@ -323,16 +720,16 @@ async function disableDoctorFrontend() {
     const data = await res.json();
     if (!res.ok) {
       dfMsgEl.textContent = data.error || 'Could not disable the link.';
-      dfMsgEl.style.color = 'var(--amber)';
+      dfMsgEl.style.color = 'var(--accent-amber)';
       return;
     }
     dfDirty = false;
-    dfMsgEl.textContent = 'Link disabled. ESP32 will post to the gateway only.';
+    dfMsgEl.textContent = 'Link disabled. Posting to gateway only.';
     dfMsgEl.style.color = 'var(--muted)';
     refreshState();
   } catch (e) {
     dfMsgEl.textContent = 'Could not reach the gateway.';
-    dfMsgEl.style.color = 'var(--amber)';
+    dfMsgEl.style.color = 'var(--accent-red)';
   }
 }
 
@@ -344,11 +741,11 @@ async function refreshState() {
     const df = st.doctor_frontend || {};
     const dfStatusEl = document.getElementById('dfStatus');
     if (df.enabled) {
-      dfStatusEl.textContent = `ESP32 -> ${df.endpoint}`;
-      dfStatusEl.style.color = '#4ade80';
+      dfStatusEl.textContent = `ACTIVE -> ${df.endpoint}`;
+      dfStatusEl.className = 'c-green';
     } else {
-      dfStatusEl.textContent = 'Disabled';
-      dfStatusEl.style.color = 'var(--muted)';
+      dfStatusEl.textContent = 'DISABLED';
+      dfStatusEl.className = '';
     }
     if (!dfDirty) {
       if (document.activeElement !== dfHostEl) dfHostEl.value = df.host || '';
@@ -361,76 +758,105 @@ async function refreshState() {
 
     const badge = document.getElementById('espBadge');
     if (st.esp32.online) {
-      badge.className = 'badge ok';
-      badge.textContent = `ESP32-S3 LIVE (${st.esp32.device_id} • ${st.esp32.last_seen_seconds_ago}s ago)`;
+      badge.className = 'status-badge live';
+      badge.textContent = `ESP32-S3 ONLINE (${st.esp32.device_id} | ${st.esp32.last_seen_seconds_ago}s ago)`;
     } else {
-      badge.className = 'badge wait';
+      badge.className = 'status-badge';
       badge.textContent = st.esp32.last_seen_seconds_ago !== null
-        ? `ESP32-S3 Idle (${st.esp32.last_seen_seconds_ago}s ago)`
-        : 'Waiting for ESP32-S3 Wi-Fi POST...';
+        ? `ESP32-S3 IDLE (${st.esp32.last_seen_seconds_ago}s ago)`
+        : 'WAITING FOR ESP32-S3...';
     }
 
     const m = st.esp32.measurements || {};
     const an = st.esp32.latest_analysis || {};
-    document.getElementById('vEcgBpm').textContent = m.leads_off_detected ? 'LEADS OFF' : `${(m.instant_bpm || 0).toFixed(1)} BPM`;
-    document.getElementById('vEcgSub').textContent = `RR: ${(m.ecg_rr_interval_ms || 0).toFixed(0)} ms | ADC: ${m.ecg_raw_adc ?? '--'}`;
-    document.getElementById('vSpo2').textContent = m.finger_detected ? `${(m.spo2_percent || 0).toFixed(1)} %` : 'NO FINGER';
-    document.getElementById('vSpo2Sub').textContent = an.spo2_status || (m.max30102_online ? 'MAX30102 Ready' : 'I2C Check');
-    document.getElementById('vPulseBpm').textContent = m.finger_detected ? `${(m.pulse_bpm || 0).toFixed(1)} BPM` : '-- BPM';
-    document.getElementById('vPiSub').textContent = `PI: ${(m.perfusion_index || 0).toFixed(2)}% | IR: ${m.ir_raw ?? '--'}`;
-    document.getElementById('vContact').textContent = `${m.leads_off_detected ? 'ECG: Off' : 'ECG: OK'} / ${m.finger_detected ? 'PPG: OK' : 'PPG: Off'}`;
-    document.getElementById('vBufSub').textContent = `ESP32 Ring Buffer: ${st.esp32.buffered_count || 0}`;
-    document.getElementById('clinicalBanner').textContent = an.rhythm_classification ? `${an.rhythm_classification} (SQI ${an.signal_quality_index})` : 'Ready';
 
-    drawWaveform(m.ecg_sample_window);
+    const ecgEl = document.getElementById('vEcgBpm');
+    if (m.leads_off_detected) {
+      ecgEl.textContent = 'LEADS OFF';
+      ecgEl.className = 'v-val c-red';
+    } else if ((m.instant_bpm || 0) <= 0.5) {
+      ecgEl.textContent = '0 BPM';
+      ecgEl.className = 'v-val c-amber';
+    } else {
+      ecgEl.textContent = `${(m.instant_bpm || 0).toFixed(0)} BPM`;
+      ecgEl.className = 'v-val c-green';
+    }
+    document.getElementById('vEcgSub').textContent = `RR: ${(m.ecg_rr_interval_ms || 0).toFixed(0)}ms | ADC: ${m.ecg_raw_adc ?? '--'}`;
+
+    const spo2El = document.getElementById('vSpo2');
+    if (m.finger_detected) {
+      spo2El.textContent = `${(m.spo2_percent || 0).toFixed(1)}%`;
+      spo2El.className = 'v-val c-blue';
+    } else {
+      spo2El.textContent = 'NO FINGER';
+      spo2El.className = 'v-val c-amber';
+    }
+    document.getElementById('vSpo2Sub').textContent = an.spo2_status || (m.max30102_online ? 'READY' : 'OFFLINE');
+
+    document.getElementById('vPulseBpm').textContent = m.finger_detected ? `${(m.pulse_bpm || 0).toFixed(0)} BPM` : '--';
+    document.getElementById('vPiSub').textContent = `PI: ${(m.perfusion_index || 0).toFixed(2)}% | IR: ${m.ir_raw ?? '--'}`;
+
+    const contactEl = document.getElementById('vContact');
+    contactEl.textContent = `${m.leads_off_detected ? 'ECG: OFF' : 'ECG: OK'} / ${m.finger_detected ? 'PPG: OK' : 'PPG: OFF'}`;
+    contactEl.className = (m.leads_off_detected && !m.finger_detected) ? 'v-val c-red' : (m.leads_off_detected ? 'v-val c-amber' : 'v-val c-green');
+
+    document.getElementById('vBufSub').textContent = `BUFFER: ${st.esp32.buffered_count || 0}`;
+    document.getElementById('clinicalBanner').textContent = an.rhythm_classification ? `${an.rhythm_classification} (SQI ${an.signal_quality_index})` : 'READY';
+
+    // Deduplicated continuous waveform ingestion
+    enqueuePacketWaveform(st.esp32.latest_request_id, m.ecg_sample_window);
 
     const k = st.metrics;
     document.getElementById('kLfns').textContent = `${k.mean_lfns_resp_ms.toFixed(1)} ms`;
-    document.getElementById('kE2e').textContent = `Mean E2E: ${k.mean_e2e_ms.toFixed(1)} ms`;
+    document.getElementById('kE2e').textContent = `E2E: ${k.mean_e2e_ms.toFixed(1)} ms`;
     document.getElementById('kNear').textContent = `${k.mean_nearest_resp_ms.toFixed(1)} ms`;
-    document.getElementById('kRr').textContent = `Round-Robin: ${k.mean_rr_resp_ms.toFixed(1)} ms`;
+    document.getElementById('kRr').textContent = `RR: ${k.mean_rr_resp_ms.toFixed(1)} ms`;
     document.getElementById('kRed').textContent = `${k.overall_reduction_vs_nearest_pct.toFixed(1)} %`;
     document.getElementById('kTotal').textContent = `${k.completed_requests}`;
-    document.getElementById('kFail').textContent = `Unavailable/Buffered: ${k.failed_requests}`;
-    document.getElementById('cloudCount').textContent = `Cloud Synced: ${k.cloud_synced_count}`;
+    document.getElementById('kFail').textContent = `CACHE HITS: ${k.cache_hits || 0} | HELD: ${k.failed_requests}`;
+    document.getElementById('cloudCount').textContent = `SYNCED: ${k.cloud_synced_count}`;
 
     document.getElementById('nodesGrid').innerHTML = st.nodes.map(n => `
-      <div class="node-card ${n.status !== 'CONNECTED' ? 'down' : ''}">
-        <div class="node-hdr">
+      <div class="node-box ${n.status !== 'CONNECTED' ? 'down' : ''}">
+        <div class="node-top">
           <span>${n.node_id}: ${n.name}</span>
-          <span style="color:${n.status === 'CONNECTED' ? '#4ade80' : '#ef4444'}">${n.status}</span>
+          <span style="color:${n.status === 'CONNECTED' ? '#15803d' : '#b91c1c'}; font-weight:700;">[${n.status}]</span>
         </div>
-        <div class="node-row"><span>Network RTT</span><span>${n.rtt_ms} ms</span></div>
-        <div class="node-row"><span>Queue Backlog</span><span>${n.queue_ms} ms</span></div>
-        <div class="node-row"><span>ECG Proc Time</span><span>${n.proc_ecg_ms} ms</span></div>
-        <div class="node-row"><span>Est. Response</span><span>${n.est_resp_ms !== null ? n.est_resp_ms + ' ms' : 'OFFLINE'}</span></div>
-        <div class="node-row"><span>Tasks Handled</span><span>${n.dispatched_count}</span></div>
+        <div class="node-line"><span>RTT</span><span>${n.rtt_ms} ms</span></div>
+        <div class="node-line"><span>Queue</span><span>${n.queue_ms} ms</span></div>
+        <div class="node-line"><span>Proc</span><span>${n.proc_ecg_ms} ms</span></div>
+        <div class="node-line"><span>Est Total</span><span>${n.est_resp_ms !== null ? n.est_resp_ms + ' ms' : '--'}</span></div>
+        <div class="node-line"><span>Handled</span><span>${n.dispatched_count}</span></div>
       </div>
     `).join('');
 
     document.getElementById('reqTableBody').innerHTML = st.recent_requests.map(r => {
       const lb = r.latency_breakdown_ms;
       const ar = r.analysis_results;
+      const redVal = lb.reduction_vs_nearest_pct;
+      const redClass = redVal > 0 ? 'c-green' : (redVal < 0 ? 'c-red' : '');
+      const redStr = (redVal >= 0 ? '+' : '') + redVal.toFixed(1) + '%';
+      const cacheBadge = r.cache_hit ? '<span class="cache-tag">LEASE</span>' : '';
       return `<tr>
         <td>${r.request_id}</td>
         <td>${r.task_type}</td>
-        <td><span class="pill">${r.processed_by_node} (${r.processed_by_name})</span></td>
-        <td>${lb.t_device} ms</td>
-        <td>${lb.t_network} ms</td>
-        <td>${lb.t_queue} ms</td>
-        <td>${lb.t_processing} ms</td>
-        <td><b>${lb.t_total_response} ms</b></td>
-        <td>${lb.nearest_response_ms} ms (${r.nearest_baseline_node})</td>
-        <td class="pos">${lb.reduction_vs_nearest_pct >= 0 ? '-' : '+'}${Math.abs(lb.reduction_vs_nearest_pct).toFixed(1)}%</td>
-        <td>${ar.rhythm_classification} | SpO2: ${ar.spo2_percent}%</td>
+        <td style="font-weight:700; color:var(--accent-blue);">${r.processed_by_node}${cacheBadge}</td>
+        <td>${lb.t_device}ms</td>
+        <td>${lb.t_network}ms</td>
+        <td>${lb.t_queue}ms</td>
+        <td>${lb.t_processing}ms</td>
+        <td class="mono-bold">${lb.t_total_response}ms</td>
+        <td>${lb.nearest_response_ms}ms</td>
+        <td class="${redClass}" style="font-weight:600;">${redStr}</td>
+        <td>${ar.rhythm_classification} (SpO2 ${ar.spo2_percent}%)</td>
       </tr>`;
     }).join('');
   } catch (e) {}
 }
 
-drawWaveform([]);
+requestAnimationFrame(renderContinuousECG);
 refreshState();
-setInterval(refreshState, 500);
+setInterval(refreshState, 250);
 </script>
 </body>
 </html>
@@ -462,10 +888,11 @@ def get_local_lan_ips() -> List[str]:
 
 def build_synthetic_esp32_packet(seq: int, ecg_sim: MockAD8232ECG, ppg_sim: MockMAX30102) -> Dict[str, Any]:
     """Generates a realistic ESP32-S3 packet (AD8232 + MAX30102) for dry-run testing."""
-    ecg = ecg_sim.generate_window(48)
+    # Generate 125 raw samples (500 ms @ 250 Hz) and decimate by 2 -> 63 samples @ 125 Hz (exact 500 ms window)
+    ecg = ecg_sim.generate_window(126)
     ppg = ppg_sim.read()
-    # Scale 10-bit mock samples (0..1023) to 12-bit ESP32-S3 ADC scale (0..4095)
-    wave_12bit = [min(4095, s * 4) for s in ecg["samples"]]
+    # Scale 10-bit mock samples (0..1023) to 12-bit ESP32-S3 ADC scale (0..4095), decimated 2x
+    wave_12bit = [min(4095, s * 4) for s in ecg["samples"][::2]][:63]
     task_cycle = ["ECG_ANALYSIS", "PULSE_SPO2_PROCESS", "VITALS_FUSION"][seq % 3]
     compute_units = 30.0 if task_cycle == "PULSE_SPO2_PROCESS" else (60.0 if task_cycle == "VITALS_FUSION" else 50.0)
 
@@ -547,8 +974,9 @@ class GatewayHTTPHandler(BaseHTTPRequestHandler):
         if self.path == "/api/v1/telemetry/request":
             code, resp = self.runtime.process_telemetry_request(payload, raw_bytes_len=len(raw_body))
             if code == 200:
+                cache_tag = "CACHE-HIT" if resp.get("cache_hit") else "EVAL"
                 print(
-                    f"[ESP32 -> LFNS] {resp['request_id']:<10} | {payload.get('task_type','ECG'):<18} "
+                    f"[ESP32 -> LFNS | {cache_tag:<9}] {resp['request_id']:<10} | {payload.get('task_type','ECG'):<18} "
                     f"-> {resp['node']} ({resp['node_name']:<16}) | "
                     f"LFNS={resp['t_resp_ms']:>5.1f}ms vs Nearest={resp['nearest_ms']:>5.1f}ms "
                     f"({resp['reduction_pct']:+.1f}%) | {resp['rhythm']}"
@@ -617,7 +1045,7 @@ class GatewayHTTPHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": "Unknown endpoint"})
 
 
-def run_demo_traffic_loop(runtime: LiveFogClusterRuntime, interval_s: float = 0.75) -> None:
+def run_demo_traffic_loop(runtime: LiveFogClusterRuntime, interval_s: float = 0.50) -> None:
     ecg_sim = MockAD8232ECG()
     ppg_sim = MockMAX30102()
     seq = 0

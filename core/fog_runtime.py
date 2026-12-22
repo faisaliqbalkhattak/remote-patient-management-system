@@ -276,6 +276,7 @@ class LiveFogClusterRuntime:
                 raise ValueError(f"Unknown scenario: {scenario}")
 
             self.nodes = fresh
+            self.lfns_engine.invalidate_cache()
             self._last_drain_ts = time.perf_counter()
             return {"status": "ok", "active_scenario": self.active_scenario}
 
@@ -286,6 +287,7 @@ class LiveFogClusterRuntime:
             # Simulate neighboring beds flooding nearest gateway F1 & F2
             self.nodes["F1"].current_queue_wait_ms += num_tasks * 12.0
             self.nodes["F2"].current_queue_wait_ms += num_tasks * 3.5
+            self.lfns_engine.invalidate_cache()
             return {
                 "status": "ok",
                 "injected_tasks": num_tasks,
@@ -312,6 +314,7 @@ class LiveFogClusterRuntime:
             if "available_memory_mb" in specs:
                 node.available_memory_mb = int(specs["available_memory_mb"])
 
+            self.lfns_engine.invalidate_cache()
             return {"status": "ok", "node_id": node_id}
 
     @staticmethod
@@ -528,6 +531,7 @@ class LiveFogClusterRuntime:
                 "processed_by_name": chosen_node.name,
                 "nearest_baseline_node": nearest_id,
                 "selection_algorithm": "LFNS",
+                "cache_hit": lfns_sel.cache_hit,
                 "candidate_estimates_ms": all_estimates_dict,
                 "latency_breakdown_ms": {
                     "t_device": round(t_device_ms, 2),
@@ -561,6 +565,7 @@ class LiveFogClusterRuntime:
             "request_id": req_id,
             "node": chosen_id,
             "node_name": chosen_node.name,
+            "cache_hit": lfns_sel.cache_hit,
             "t_resp_ms": t_response,
             "t_e2e_ms": t_e2e,
             "nearest_ms": nearest_resp_ms,
@@ -630,6 +635,7 @@ class LiveFogClusterRuntime:
                     "online": esp_online,
                     "last_seen_seconds_ago": round(esp_age_s, 1) if esp_age_s is not None else None,
                     "device_id": (self.latest_esp32_packet or {}).get("device_id", "WAITING_FOR_ESP32"),
+                    "latest_request_id": (self.latest_esp32_packet or {}).get("request_id"),
                     "buffered_count": (self.latest_esp32_packet or {}).get("buffered_count", 0),
                     "measurements": meas,
                     "latest_analysis": (latest_rec or {}).get("analysis_results"),
@@ -639,6 +645,8 @@ class LiveFogClusterRuntime:
                     "completed_requests": self.completed_requests,
                     "failed_requests": self.failed_requests,
                     "cloud_synced_count": self.cloud_synced_count,
+                    "cache_hits": self.lfns_engine.cache_hits,
+                    "cache_misses": self.lfns_engine.cache_misses,
                     "mean_lfns_resp_ms": mean_lfns,
                     "mean_nearest_resp_ms": mean_near,
                     "mean_rr_resp_ms": mean_rr,

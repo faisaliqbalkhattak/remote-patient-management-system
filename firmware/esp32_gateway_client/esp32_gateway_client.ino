@@ -40,9 +40,9 @@
 // ==============================================================================
 // 1. USER NETWORK & GATEWAY CONFIGURATION (EDIT THESE 3 LINES)
 // ==============================================================================
-const char* WIFI_SSID        = "YOUR_WIFI_SSID";
-const char* WIFI_PASSWORD    = "YOUR_WIFI_PASSWORD";
-const char* GATEWAY_ENDPOINT = "http://192.168.1.100:8080/api/v1/telemetry/request";
+const char* WIFI_SSID        = "Redmi Note 12";
+const char* WIFI_PASSWORD    = "Galaxy A03";
+const char* GATEWAY_ENDPOINT = "http://10.202.36.234:8080/api/v1/telemetry/request";
 
 const char* DEVICE_ID        = "ESP32S3-BED-04";
 const char* PATIENT_ID       = "PATIENT-8812";
@@ -87,7 +87,8 @@ const char* PATIENT_ID       = "PATIENT-8812";
 // 4. SAMPLING, BUFFER & FREERTOS STRUCTURES
 // ==============================================================================
 #define ECG_SAMPLE_RATE_HZ       250
-#define ECG_WINDOW_LEN           48    // Decimated waveform points per packet
+#define ECG_WINDOW_LEN           63    // Exact 500 ms window (125 Hz = every 2nd sample -> 62.5 pts per 500 ms packet)
+#define ECG_BPM_VALID_WINDOW_MS  2000  // 2.0-second validity window for preserving recent valid heartbeats
 #define RING_BUFFER_CAPACITY     24    // Offline packet hold buffer capacity
 
 // Inter-core queue message (Core 0 -> Core 1) matching DATA_SCHEMAS.md
@@ -247,8 +248,9 @@ void TaskECGSampling(void* pvParameters) {
   float prevFeature2 = 0.0f;
 
   uint32_t lastPeakMs = 0;
-  const uint32_t refractoryMs = 300;   // Max 200 BPM
-  const uint32_t beatTimeoutMs = 2400; // Reset BPM if >2.4s without beat
+  uint32_t leadsOffSinceMs = 0;
+  const uint32_t refractoryMs = 300;                    // Max 200 BPM
+  const uint32_t beatValidWindowMs = ECG_BPM_VALID_WINDOW_MS; // 2000 ms validity window for recent beats
 
   float rrHistory[4] = {800.0f, 800.0f, 800.0f, 800.0f};
   uint8_t rrHistCount = 0;
@@ -265,20 +267,34 @@ void TaskECGSampling(void* pvParameters) {
     uint16_t rawADC = (uint16_t)analogRead(PIN_AD8232_OUTPUT);
     uint32_t nowMs = millis();
 
-    // Store decimated waveform (every 4th sample = 62.5 Hz -> ~768ms window)
+    // Store decimated waveform (every 2nd sample = 125 Hz -> 63 samples = exact 504 ms window per 500 ms packet)
     decimateCounter++;
-    bool pushWaveSample = (decimateCounter >= 4);
+    bool pushWaveSample = (decimateCounter >= 2);
     if (pushWaveSample) {
       decimateCounter = 0;
     }
 
+    // Check if previous valid heartbeats are still within the 2.0-second validity window
+    bool hasValidRecentBeat = (lastPeakMs > 0) && ((nowMs - lastPeakMs) <= beatValidWindowMs) && (rrHistCount > 0);
+
     if (leadsOff) {
-      rrHistCount = 0;
+      if (leadsOffSinceMs == 0) {
+        leadsOffSinceMs = nowMs;
+      }
+      bool sustainedLeadsOff = (nowMs - leadsOffSinceMs) >= beatValidWindowMs;
+
       portENTER_CRITICAL(&telemetryMux);
-      gState.leads_off = true;
       gState.latest_raw_adc = rawADC;
-      gState.ecg_instant_bpm = 0.0f;
-      gState.ecg_rr_interval_ms = 0.0f;
+      if (hasValidRecentBeat && !sustainedLeadsOff) {
+        // Momentary contact bounce (< 2.0s): preserve BPM from recent valid beats in rrHistory
+        gState.leads_off = false;
+      } else {
+        // No valid beat within the 2.0s window -> drop to 0 BPM & report LEADS OFF
+        rrHistCount = 0;
+        gState.leads_off = true;
+        gState.ecg_instant_bpm = 0.0f;
+        gState.ecg_rr_interval_ms = 0.0f;
+      }
       if (pushWaveSample) {
         gState.ecg_window[gState.ecg_window_head] = 2048;
         gState.ecg_window_head = (gState.ecg_window_head + 1) % ECG_WINDOW_LEN;
@@ -286,6 +302,8 @@ void TaskECGSampling(void* pvParameters) {
       portEXIT_CRITICAL(&telemetryMux);
       continue;
     }
+
+    leadsOffSinceMs = 0;
 
     // 1. High-pass DC baseline tracking (~0.5 Hz cutoff)
     ecgBaseline = 0.99f * ecgBaseline + 0.01f * (float)rawADC;
@@ -296,6 +314,12 @@ void TaskECGSampling(void* pvParameters) {
     float slope = fabsf(lp - lpPrev1);
     lpPrev2 = lpPrev1;
     lpPrev1 = lp;
+
+    // Clean, baseline-stabilized & 50Hz-filtered 12-bit waveform sample for display
+    int32_t cleanSample = (int32_t)(2048.0f + lp * 1.35f);
+    if (cleanSample < 0) cleanSample = 0;
+    if (cleanSample > 4095) cleanSample = 4095;
+    uint16_t cleanWaveADC = (uint16_t)cleanSample;
 
     // 3. QRS energy feature + 6-sample (24 ms) moving-window integration
     float qrsEnergy = slope * 2.2f + (lp > 0.0f ? lp : 0.0f);
@@ -314,21 +338,27 @@ void TaskECGSampling(void* pvParameters) {
     // 4. Local-maximum R-peak detection with 300 ms refractory period
     bool isLocalPeak = (prevFeature2 < prevFeature1) && (prevFeature1 >= feature);
     if (isLocalPeak && prevFeature1 > adaptiveThresh && (nowMs - lastPeakMs >= refractoryMs)) {
-      uint32_t rrMs = nowMs - lastPeakMs;
+      uint32_t rrMs = (lastPeakMs > 0) ? (nowMs - lastPeakMs) : 0;
       lastPeakMs = nowMs;
+      hasValidRecentBeat = true;
 
       // Update adaptive threshold toward 55% of detected R-peak crest
       float targetThresh = 0.55f * prevFeature1;
       adaptiveThresh = 0.65f * adaptiveThresh + 0.35f * targetThresh;
 
       if (rrMs >= 300 && rrMs <= 2000) {
+        // Store new interval alongside previous valid beats (reusing recent history without waiting for 4 new beats)
         rrHistory[rrHistIdx] = (float)rrMs;
         rrHistIdx = (rrHistIdx + 1) % 4;
         if (rrHistCount < 4) rrHistCount++;
+      }
 
+      if (rrHistCount > 0) {
+        // Average available recent valid RR intervals (1..4 beats)
         float avgRR = 0.0f;
         for (uint8_t i = 0; i < rrHistCount; i++) {
-          avgRR += rrHistory[i];
+          int slot = (rrHistIdx + 4 - 1 - i) % 4;
+          avgRR += rrHistory[slot];
         }
         avgRR /= (float)rrHistCount;
         float bpm = 60000.0f / avgRR;
@@ -343,7 +373,7 @@ void TaskECGSampling(void* pvParameters) {
 
         // Push beat event to Core 1 via FreeRTOS Queue
         if (xQueueECG != NULL) {
-          ECGBeatEvent evt = {nowMs, rawADC, avgRR, bpm};
+          ECGBeatEvent evt = {nowMs, cleanWaveADC, avgRR, bpm};
           xQueueOverwrite(xQueueECG, &evt);
         }
       }
@@ -352,17 +382,19 @@ void TaskECGSampling(void* pvParameters) {
     prevFeature2 = prevFeature1;
     prevFeature1 = feature;
 
-    // Clear stale BPM if no R-peak seen within timeout window
-    bool timedOut = (lastPeakMs > 0) && ((nowMs - lastPeakMs) > beatTimeoutMs);
+    // Expire BPM to 0 if no valid R-peak arrived within the 2.0-second validity window
+    bool windowExpired = (lastPeakMs == 0) || ((nowMs - lastPeakMs) > beatValidWindowMs);
 
     portENTER_CRITICAL(&telemetryMux);
     gState.leads_off = false;
     gState.latest_raw_adc = rawADC;
-    if (timedOut) {
+    if (windowExpired) {
+      rrHistCount = 0;
       gState.ecg_instant_bpm = 0.0f;
+      gState.ecg_rr_interval_ms = 0.0f;
     }
     if (pushWaveSample) {
-      gState.ecg_window[gState.ecg_window_head] = rawADC;
+      gState.ecg_window[gState.ecg_window_head] = cleanWaveADC;
       gState.ecg_window_head = (gState.ecg_window_head + 1) % ECG_WINDOW_LEN;
     }
     portEXIT_CRITICAL(&telemetryMux);

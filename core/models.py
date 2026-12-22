@@ -83,6 +83,7 @@ class SelectionResult:
     algorithm: str
     is_successful: bool
     failure_reason: Optional[str] = None
+    cache_hit: bool = False
 
 
 @dataclass
