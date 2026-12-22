@@ -59,6 +59,25 @@ typedef struct {
 }
 ```
 
+### Gateway ACK to ESP32 (Doctor Frontend Link)
+
+Every successful gateway ACK includes `doctor_endpoint`. The ESP32 mirrors each packet to that URL when it is not empty. The gateway dashboard sets this value; an empty value disables the doctor link.
+
+```json
+{
+  "request_id": "REQ-1",
+  "node": "F3",
+  "node_name": "Clinic Server",
+  "t_resp_ms": 55.0,
+  "t_e2e_ms": 60.4,
+  "nearest_ms": 145.0,
+  "reduction_pct": 62.07,
+  "rhythm": "NORMAL_SINUS_RHYTHM",
+  "spo2_status": "NORMAL_OXYGENATION",
+  "doctor_endpoint": "http://192.168.1.50:3000/api/v1/telemetry/request"
+}
+```
+
 ---
 
 ## 3. Fog Node Registration & Heartbeat to Gateway

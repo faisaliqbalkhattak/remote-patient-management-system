@@ -1,0 +1,4 @@
+Test # 1:
+Added the doctor front endpoint configuration in the ESP32 admin dashbaord.
+
+TO BE TESTED.

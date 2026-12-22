@@ -81,6 +81,16 @@ To dry-run the dashboard with synthetic packets before powering on the ESP32-S3:
 py gateway_server.py --simulate-esp32
 ```
 
+### Optional Link: Send ESP32 Data to the Doctor Frontend as Well
+
+The ESP32 can post the same telemetry packet to the doctor frontend and to this gateway at the same time.
+
+1. Start the doctor frontend on port 3000.
+2. Open the gateway dashboard at `http://localhost:8080`.
+3. In **Doctor Frontend Link**, enter the doctor frontend IP and port (for example `192.168.1.50` and `3000`), then click **Save & Push to ESP32**.
+
+The gateway adds `doctor_endpoint` to every telemetry ACK. The ESP32 saves that URL in flash and posts each packet to both receivers. If one receiver fails, the ESP32 buffers the packet and retries only that receiver. Click **Disable** to make the ESP32 post to the gateway only.
+
 ---
 
 

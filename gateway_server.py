@@ -80,6 +80,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   th { color: var(--muted); font-weight: 600; font-size: 0.74rem; text-transform: uppercase; }
   .pill { padding: 2px 7px; border-radius: 4px; font-weight: 600; font-size: 0.73rem; background: rgba(56,189,248,0.16); color: #38bdf8; }
   .pos { color: #4ade80; font-weight: 700; }
+  .df-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .df-form label { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+  .df-form input { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; font-size: 0.8rem; outline: none; }
+  .df-form input:focus { border-color: var(--cyan); }
+  #dfHost { width: 190px; } #dfPort { width: 92px; }
+  code { background: #0f172a; padding: 1px 5px; border-radius: 4px; font-size: 0.75rem; color: var(--cyan); }
 </style>
 </head>
 <body>
@@ -101,6 +107,23 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <button id="sc_all_down" class="danger" onclick="setScenario('all_down')">6. All Fog Down (Test ESP32 Buffer)</button>
     <button onclick="injectBurst()">+ Ward Traffic Burst</button>
     <button class="sec" onclick="sendMockPacket()">+ Send 1 Test Packet</button>
+  </div>
+
+  <div class="card" style="margin-bottom: 14px;">
+    <div class="card-title">
+      <span>Doctor Frontend Link (Direct ESP32 Telemetry)</span>
+      <span id="dfStatus" style="color:var(--muted);font-weight:600;text-transform:none;letter-spacing:0;">Disabled</span>
+    </div>
+    <div class="df-form">
+      <label for="dfHost">Doctor Frontend IP</label>
+      <input id="dfHost" type="text" placeholder="192.168.1.50" autocomplete="off" spellcheck="false">
+      <label for="dfPort">Port</label>
+      <input id="dfPort" type="number" min="1" max="65535" placeholder="3000">
+      <button onclick="saveDoctorFrontend()">Save &amp; Push to ESP32</button>
+      <button class="sec" onclick="disableDoctorFrontend()">Disable</button>
+      <span id="dfMsg" class="sub" style="margin-top:0;"></span>
+    </div>
+    <div class="sub" style="margin-top:8px;">The ESP32 reads this address from each gateway ACK and posts every packet to both the gateway and <code>http://&lt;IP&gt;:&lt;PORT&gt;/api/v1/telemetry/request</code> on the doctor frontend.</div>
   </div>
 
   <div class="grid-top">
@@ -247,10 +270,90 @@ async function sendMockPacket() {
   refreshState();
 }
 
+const dfHostEl = document.getElementById('dfHost');
+const dfPortEl = document.getElementById('dfPort');
+const dfMsgEl = document.getElementById('dfMsg');
+let dfDirty = false;
+dfHostEl.addEventListener('input', () => { dfDirty = true; });
+dfPortEl.addEventListener('input', () => { dfDirty = true; });
+
+async function saveDoctorFrontend() {
+  const host = dfHostEl.value.trim();
+  const port = Number(dfPortEl.value);
+  dfMsgEl.textContent = '';
+  dfMsgEl.style.color = 'var(--muted)';
+  if (!host) {
+    dfMsgEl.textContent = 'Enter the doctor frontend IP address.';
+    dfMsgEl.style.color = 'var(--amber)';
+    return;
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    dfMsgEl.textContent = 'Enter a port from 1 to 65535.';
+    dfMsgEl.style.color = 'var(--amber)';
+    return;
+  }
+  try {
+    const res = await fetch('/api/v1/doctor-frontend', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enabled: true, host, port})
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      dfMsgEl.textContent = data.error || 'Could not save the address.';
+      dfMsgEl.style.color = 'var(--amber)';
+      return;
+    }
+    dfDirty = false;
+    dfMsgEl.textContent = `Link active. ESP32 will push to ${data.endpoint} on its next packet.`;
+    dfMsgEl.style.color = '#4ade80';
+    refreshState();
+  } catch (e) {
+    dfMsgEl.textContent = 'Could not reach the gateway.';
+    dfMsgEl.style.color = 'var(--amber)';
+  }
+}
+
+async function disableDoctorFrontend() {
+  dfMsgEl.textContent = '';
+  try {
+    const res = await fetch('/api/v1/doctor-frontend', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enabled: false})
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      dfMsgEl.textContent = data.error || 'Could not disable the link.';
+      dfMsgEl.style.color = 'var(--amber)';
+      return;
+    }
+    dfDirty = false;
+    dfMsgEl.textContent = 'Link disabled. ESP32 will post to the gateway only.';
+    dfMsgEl.style.color = 'var(--muted)';
+    refreshState();
+  } catch (e) {
+    dfMsgEl.textContent = 'Could not reach the gateway.';
+    dfMsgEl.style.color = 'var(--amber)';
+  }
+}
+
 async function refreshState() {
   try {
     const res = await fetch('/api/v1/state');
     const st = await res.json();
+
+    const df = st.doctor_frontend || {};
+    const dfStatusEl = document.getElementById('dfStatus');
+    if (df.enabled) {
+      dfStatusEl.textContent = `ESP32 -> ${df.endpoint}`;
+      dfStatusEl.style.color = '#4ade80';
+    } else {
+      dfStatusEl.textContent = 'Disabled';
+      dfStatusEl.style.color = 'var(--muted)';
+    }
+    if (!dfDirty) {
+      if (document.activeElement !== dfHostEl) dfHostEl.value = df.host || '';
+      if (document.activeElement !== dfPortEl) dfPortEl.value = df.port || 3000;
+    }
 
     document.querySelectorAll('[id^="sc_"]').forEach(b => b.classList.remove('active-sc'));
     const activeBtn = document.getElementById('sc_' + st.active_scenario);
@@ -458,6 +561,32 @@ class GatewayHTTPHandler(BaseHTTPRequestHandler):
         if self.path == "/api/v1/nodes/heartbeat":
             res = self.runtime.update_node_heartbeat(payload)
             self._send_json(200, res)
+            return
+
+        if self.path == "/api/v1/doctor-frontend":
+            enabled_raw = payload.get("enabled", True)
+            if isinstance(enabled_raw, bool):
+                enabled = enabled_raw
+            else:
+                enabled = str(enabled_raw).strip().lower() in ("1", "true", "yes", "on")
+            if enabled:
+                host = payload.get("host", "")
+                port = payload.get("port", 3000)
+            else:
+                # Keep the last saved address so it is still there when the link is re-enabled
+                current = self.runtime.get_doctor_frontend_config()
+                host = payload.get("host", current["host"])
+                port = payload.get("port", current["port"])
+            try:
+                view = self.runtime.set_doctor_frontend_config(enabled, host, port)
+            except ValueError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            if view["enabled"]:
+                print(f"[DOCTOR LINK] Enabled -> ESP32 will also post packets to {view['endpoint']}")
+            else:
+                print("[DOCTOR LINK] Disabled -> ESP32 will post packets to the gateway only")
+            self._send_json(200, {"status": "ok", **view})
             return
 
         if self.path == "/api/v1/scenario":

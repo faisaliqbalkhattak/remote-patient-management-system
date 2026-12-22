@@ -10,6 +10,7 @@ import json
 import os
 import queue
 import random
+import re
 import threading
 import time
 from collections import deque
@@ -54,9 +55,10 @@ class LiveFogClusterRuntime:
         self.latest_esp32_rx_epoch: float = 0.0
         self.recent_records: Deque[Dict[str, Any]] = deque(maxlen=40)
 
+        root_dir = Path(__file__).resolve().parent.parent
+
         # Asynchronous non-blocking Cloud Storage worker
         if cloud_log_path is None:
-            root_dir = Path(__file__).resolve().parent.parent
             cloud_log_path = root_dir / "logs" / "cloud_archive.jsonl"
         self.cloud_log_path = cloud_log_path
         os.makedirs(self.cloud_log_path.parent, exist_ok=True)
@@ -66,6 +68,95 @@ class LiveFogClusterRuntime:
             target=self._cloud_sync_worker, name="AsyncCloudSync", daemon=True
         )
         self._cloud_thread.start()
+
+        # Direct ESP32 -> Doctor Frontend link (configured from the gateway dashboard)
+        self._doctor_config_path = root_dir / "logs" / "doctor_frontend.json"
+        self.doctor_enabled: bool = False
+        self.doctor_host: str = ""
+        self.doctor_port: int = 3000
+        self._load_doctor_frontend_config()
+
+    # ------------------------------------------------------------------
+    # Doctor Frontend direct link configuration
+    # ------------------------------------------------------------------
+    DOCTOR_TELEMETRY_PATH = "/api/v1/telemetry/request"
+
+    def _load_doctor_frontend_config(self) -> None:
+        try:
+            data = json.loads(self._doctor_config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict):
+            return
+        host = str(data.get("host", "") or "").strip()
+        try:
+            port = int(data.get("port", 3000))
+        except (TypeError, ValueError):
+            port = 3000
+        self.doctor_enabled = bool(data.get("enabled", False)) and bool(host)
+        self.doctor_host = host
+        self.doctor_port = port if 1 <= port <= 65535 else 3000
+
+    @classmethod
+    def _build_doctor_endpoint(cls, host: str, port: int) -> str:
+        return f"http://{host}:{port}{cls.DOCTOR_TELEMETRY_PATH}"
+
+    def _doctor_frontend_view_locked(self) -> Dict[str, Any]:
+        endpoint = ""
+        if self.doctor_enabled and self.doctor_host:
+            endpoint = self._build_doctor_endpoint(self.doctor_host, self.doctor_port)
+        return {
+            "enabled": bool(endpoint),
+            "host": self.doctor_host,
+            "port": self.doctor_port,
+            "endpoint": endpoint,
+        }
+
+    def get_doctor_frontend_config(self) -> Dict[str, Any]:
+        with self._lock:
+            return self._doctor_frontend_view_locked()
+
+    def set_doctor_frontend_config(self, enabled: bool, host: Any, port: Any) -> Dict[str, Any]:
+        """Validates and stores the Doctor Frontend address set from the dashboard."""
+        host_str = str(host or "").strip()
+        for prefix in ("http://", "https://"):
+            if host_str.lower().startswith(prefix):
+                host_str = host_str[len(prefix):]
+        host_str = host_str.strip().rstrip("/")
+
+        try:
+            port_int = int(port)
+        except (TypeError, ValueError):
+            raise ValueError("Port must be a number between 1 and 65535.")
+        if not 1 <= port_int <= 65535:
+            raise ValueError("Port must be a number between 1 and 65535.")
+
+        if enabled:
+            if not host_str:
+                raise ValueError("Enter the IP address or host name of the doctor frontend.")
+            if not re.fullmatch(r"[A-Za-z0-9.\-]+", host_str):
+                raise ValueError("Enter only the IP address or host name (no http:// or path).")
+
+        with self._lock:
+            self.doctor_enabled = bool(enabled)
+            self.doctor_host = host_str
+            self.doctor_port = port_int
+            try:
+                os.makedirs(self._doctor_config_path.parent, exist_ok=True)
+                self._doctor_config_path.write_text(
+                    json.dumps(
+                        {
+                            "enabled": self.doctor_enabled,
+                            "host": self.doctor_host,
+                            "port": self.doctor_port,
+                        },
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+            except OSError:
+                pass
+            return self._doctor_frontend_view_locked()
 
     @staticmethod
     def _build_base_nodes() -> Dict[str, FogNode]:
@@ -463,7 +554,9 @@ class LiveFogClusterRuntime:
         except queue.Full:
             pass
 
-        # Return compact ACK to ESP32-S3 alongside full record
+        # Return compact ACK to ESP32-S3 alongside full record.
+        # doctor_endpoint is empty when the link is disabled; the ESP32 mirrors
+        # each telemetry packet to that URL when it is present.
         compact_ack = {
             "request_id": req_id,
             "node": chosen_id,
@@ -474,6 +567,7 @@ class LiveFogClusterRuntime:
             "reduction_pct": reduction_vs_nearest,
             "rhythm": analysis["rhythm_classification"],
             "spo2_status": analysis["spo2_status"],
+            "doctor_endpoint": self.get_doctor_frontend_config()["endpoint"],
         }
         return 200, compact_ack
 
@@ -531,6 +625,7 @@ class LiveFogClusterRuntime:
 
             return {
                 "active_scenario": self.active_scenario,
+                "doctor_frontend": self._doctor_frontend_view_locked(),
                 "esp32": {
                     "online": esp_online,
                     "last_seen_seconds_ago": round(esp_age_s, 1) if esp_age_s is not None else None,

@@ -22,6 +22,10 @@
  *   1. Set WIFI_SSID and WIFI_PASSWORD below to your Wi-Fi / phone hotspot.
  *   2. Run `python gateway_server.py` on your laptop and copy the printed URL
  *      into GATEWAY_ENDPOINT below (e.g. "http://192.168.1.105:8080/api/v1/telemetry/request").
+ *   3. Optional: open the tracker gateway dashboard, set the Doctor Frontend IP
+ *      and port, and click "Save & Push to ESP32". The gateway sends that URL in
+ *      every telemetry ACK; the ESP32 saves it in flash (NVS) and mirrors each
+ *      packet to BOTH the gateway and the doctor frontend.
  * ==============================================================================
  */
 
@@ -29,6 +33,7 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <Wire.h>
+#include <Preferences.h>
 #include <math.h>
 #include <string.h>
 
@@ -41,6 +46,10 @@ const char* GATEWAY_ENDPOINT = "http://192.168.1.100:8080/api/v1/telemetry/reque
 
 const char* DEVICE_ID        = "ESP32S3-BED-04";
 const char* PATIENT_ID       = "PATIENT-8812";
+
+// The Doctor Frontend URL is not hardcoded here. Set its IP and port from the
+// tracker gateway dashboard; the ESP32 learns it from the gateway ACK and
+// stores it in flash. Until then it posts to GATEWAY_ENDPOINT only.
 
 // ==============================================================================
 // 2. LEFT-SIDE HARDWARE PIN DEFINITIONS (ESP32-S3)
@@ -120,15 +129,23 @@ static TaskHandle_t TaskECGHandle  = NULL;
 static TaskHandle_t TaskPPGHandle  = NULL;
 static TaskHandle_t TaskWiFiHandle = NULL;
 
-// Local circular ring buffer for Wi-Fi / Gateway outages
+// Local circular ring buffer for Wi-Fi / receiver outages.
+// Each entry tracks which receiver still needs the packet, so a packet is
+// never sent twice to a receiver that already accepted it.
 struct BufferedPacket {
   bool occupied;
+  bool needGateway;
+  bool needDoctor;
   String json;
 };
 static BufferedPacket offlineBuffer[RING_BUFFER_CAPACITY];
 static int bufHead = 0;
 static int bufTail = 0;
 static int bufCount = 0;
+
+// Optional direct link to the Doctor Frontend (set from the tracker gateway dashboard)
+static Preferences prefs;
+static String doctorEndpoint = "";
 
 // ==============================================================================
 // 5. HELPER: ONBOARD RGB STATUS LED (ESP32-S3 Core v2.x & v3.x compatible)
@@ -565,23 +582,25 @@ void TaskMAX30102Polling(void* pvParameters) {
 // ==============================================================================
 // 9. LOCAL RING BUFFER HELPERS (Packet Preservation During Outages)
 // ==============================================================================
-void enqueueOfflinePacket(const String& payload) {
+void enqueueOfflinePacket(const String& payload, bool needGateway, bool needDoctor) {
   if (bufCount >= RING_BUFFER_CAPACITY) {
     // Overwrite oldest packet when ring buffer is full
     bufTail = (bufTail + 1) % RING_BUFFER_CAPACITY;
     bufCount--;
   }
   offlineBuffer[bufHead].json = payload;
+  offlineBuffer[bufHead].needGateway = needGateway;
+  offlineBuffer[bufHead].needDoctor = needDoctor;
   offlineBuffer[bufHead].occupied = true;
   bufHead = (bufHead + 1) % RING_BUFFER_CAPACITY;
   bufCount++;
 }
 
-bool sendHttpPayload(const String& payload, String* responseOut, int* codeOut) {
+bool sendHttpPayload(const String& url, const String& payload, String* responseOut, int* codeOut) {
   HTTPClient http;
   http.setConnectTimeout(1500);
   http.setTimeout(2000);
-  if (!http.begin(GATEWAY_ENDPOINT)) {
+  if (!http.begin(url)) {
     *codeOut = -1;
     return false;
   }
@@ -595,6 +614,42 @@ bool sendHttpPayload(const String& payload, String* responseOut, int* codeOut) {
   }
   http.end();
   return false;
+}
+
+// Minimal JSON string-field reader (no external JSON library required).
+String extractJsonStringField(const String& json, const char* key) {
+  String keyToken = "\"";
+  keyToken += key;
+  keyToken += "\"";
+  int keyPos = json.indexOf(keyToken);
+  if (keyPos < 0) return "";
+  int colonPos = json.indexOf(':', keyPos + keyToken.length());
+  if (colonPos < 0) return "";
+  int i = colonPos + 1;
+  while (i < (int)json.length()) {
+    char c = json.charAt(i);
+    if (c != ' ' && c != '\t' && c != '\n' && c != '\r') break;
+    i++;
+  }
+  if (i >= (int)json.length() || json.charAt(i) != '"') return "";
+  int start = i + 1;
+  int end = json.indexOf('"', start);
+  if (end < 0) return "";
+  return json.substring(start, end);
+}
+
+// The gateway ACK carries "doctor_endpoint". Save it in flash when it changes.
+void applyDoctorConfigFromAck(const String& ack) {
+  if (ack.indexOf("\"doctor_endpoint\"") < 0) return;  // ACK has no link config
+  String endpoint = extractJsonStringField(ack, "doctor_endpoint");
+  if (endpoint == doctorEndpoint) return;
+  doctorEndpoint = endpoint;
+  prefs.putString("doctor_ep", doctorEndpoint);
+  if (doctorEndpoint.length() > 0) {
+    Serial.printf("  -> [DOCTOR LINK] ESP32 will also post packets to %s\n", doctorEndpoint.c_str());
+  } else {
+    Serial.println("  -> [DOCTOR LINK] Disabled by gateway. Posting to the gateway only.");
+  }
 }
 
 // ==============================================================================
@@ -710,7 +765,7 @@ void TaskWiFiTransmission(void* pvParameters) {
     // Non-blocking Wi-Fi reconnect if disconnected
     if (WiFi.status() != WL_CONNECTED) {
       setStatusLED(35, 25, 0);  // Amber: buffering offline
-      enqueueOfflinePacket(jsonPayload);
+      enqueueOfflinePacket(jsonPayload, true, doctorEndpoint.length() > 0);
       Serial.printf("  -> [OFFLINE] Wi-Fi disconnected. Packet saved to Ring Buffer (%d/%d).\n",
                     bufCount, RING_BUFFER_CAPACITY);
 
@@ -721,38 +776,88 @@ void TaskWiFiTransmission(void* pvParameters) {
       continue;
     }
 
-    // 1. Flush up to 2 buffered packets first if link just recovered
+    // 1. Flush up to 2 buffered packets first if a link just recovered
     int flushed = 0;
     while (bufCount > 0 && flushed < 2) {
-      String resp;
-      int code = 0;
-      if (sendHttpPayload(offlineBuffer[bufTail].json, &resp, &code)) {
-        offlineBuffer[bufTail].occupied = false;
-        offlineBuffer[bufTail].json = "";
+      BufferedPacket& pending = offlineBuffer[bufTail];
+      bool gwOk = !pending.needGateway;
+      bool docOk = !pending.needDoctor;
+
+      if (!gwOk) {
+        String resp;
+        int code = 0;
+        if (sendHttpPayload(String(GATEWAY_ENDPOINT), pending.json, &resp, &code)) {
+          gwOk = true;
+          applyDoctorConfigFromAck(resp);
+          Serial.printf("  -> [BUFFER FLUSH] Gateway replay OK (%d queued).\n", bufCount);
+        }
+      }
+      if (!docOk) {
+        if (doctorEndpoint.length() == 0) {
+          docOk = true;  // Link disabled: do not hold the packet for the doctor frontend
+        } else {
+          String resp;
+          int code = 0;
+          if (sendHttpPayload(doctorEndpoint, pending.json, &resp, &code)) {
+            docOk = true;
+            Serial.printf("  -> [BUFFER FLUSH] Doctor replay OK (%d queued).\n", bufCount);
+          }
+        }
+      }
+
+      if (gwOk && docOk) {
+        pending.occupied = false;
+        pending.needGateway = false;
+        pending.needDoctor = false;
+        pending.json = "";
         bufTail = (bufTail + 1) % RING_BUFFER_CAPACITY;
         bufCount--;
         flushed++;
-        Serial.printf("  -> [BUFFER FLUSH] Replayed queued packet (%d remaining).\n", bufCount);
       } else {
+        pending.needGateway = !gwOk;
+        pending.needDoctor = !docOk;
         break;
       }
     }
 
-    // 2. Dispatch live telemetry packet to Local Gateway
+    // 2. Dispatch live telemetry packet to Local Gateway and learn the Doctor Frontend URL
     String response;
     int httpCode = 0;
-    if (sendHttpPayload(jsonPayload, &response, &httpCode)) {
-      if (snap.leads_off && !snap.finger_detected) {
-        setStatusLED(25, 0, 25);  // Purple: Gateway OK, waiting for patient contact
-      } else {
-        setStatusLED(0, 35, 8);   // Green: Live vitals + Gateway LFNS ACK OK
-      }
+    bool gatewayOk = sendHttpPayload(String(GATEWAY_ENDPOINT), jsonPayload, &response, &httpCode);
+    if (gatewayOk) {
+      applyDoctorConfigFromAck(response);
       Serial.printf("  -> [GATEWAY %d] %s\n", httpCode, response.c_str());
     } else {
-      setStatusLED(35, 15, 0);    // Orange: Gateway unreachable, holding packet
-      enqueueOfflinePacket(jsonPayload);
-      Serial.printf("  -> [GATEWAY UNREACHABLE (%d)] Buffered locally (%d/%d). Check GATEWAY_ENDPOINT=%s\n",
-                    httpCode, bufCount, RING_BUFFER_CAPACITY, GATEWAY_ENDPOINT);
+      Serial.printf("  -> [GATEWAY UNREACHABLE (%d)] Check GATEWAY_ENDPOINT=%s\n",
+                    httpCode, GATEWAY_ENDPOINT);
+    }
+
+    // 3. Mirror the same JSON packet to the Doctor Frontend (if the gateway configured a link)
+    bool doctorOk = true;
+    if (doctorEndpoint.length() > 0) {
+      String docResponse;
+      int docCode = 0;
+      doctorOk = sendHttpPayload(doctorEndpoint, jsonPayload, &docResponse, &docCode);
+      if (doctorOk) {
+        Serial.printf("  -> [DOCTOR %d] %s\n", docCode, docResponse.c_str());
+      } else {
+        Serial.printf("  -> [DOCTOR UNREACHABLE (%d)] %s\n", docCode, doctorEndpoint.c_str());
+      }
+    }
+
+    if (gatewayOk && doctorOk) {
+      if (snap.leads_off && !snap.finger_detected) {
+        setStatusLED(25, 0, 25);  // Purple: links OK, waiting for patient contact
+      } else {
+        setStatusLED(0, 35, 8);   // Green: Live vitals + ACK OK
+      }
+    } else {
+      setStatusLED(35, 15, 0);    // Orange: at least one receiver unreachable, holding packet
+      enqueueOfflinePacket(jsonPayload, !gatewayOk, !doctorOk);
+      Serial.printf("  -> [LINK DEGRADED] Buffered locally (%d/%d) [gateway:%s doctor:%s]\n",
+                    bufCount, RING_BUFFER_CAPACITY,
+                    gatewayOk ? "OK" : "PENDING",
+                    doctorOk ? "OK" : "PENDING");
     }
   }
 }
@@ -789,6 +894,10 @@ void setup() {
   // 3. Create single-slot inter-core mailbox queue for latest R-peak event
   xQueueECG = xQueueCreate(1, sizeof(ECGBeatEvent));
 
+  // 3b. Load the saved Doctor Frontend link (pushed earlier by the gateway dashboard)
+  prefs.begin("pms-link", false);
+  doctorEndpoint = prefs.getString("doctor_ep", "");
+
   // 4. Connect to Wi-Fi (bounded wait so sensors start even if Wi-Fi is offline)
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
@@ -804,6 +913,9 @@ void setup() {
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("[WIFI] Connected! ESP32-S3 IP: %s | Target Gateway: %s\n",
                   WiFi.localIP().toString().c_str(), GATEWAY_ENDPOINT);
+    if (doctorEndpoint.length() > 0) {
+      Serial.printf("[DOCTOR LINK] Saved endpoint from gateway: %s\n", doctorEndpoint.c_str());
+    }
   } else {
     Serial.println("[WIFI] Not connected yet. Sensors will run live on Serial & Ring Buffer while retrying Wi-Fi.");
   }
