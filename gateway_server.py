@@ -373,7 +373,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <button id="sc_f1_slow_wifi" onclick="setScenario('f1_slow_wifi')">4. F1 Slow Wi-Fi</button>
     <button id="sc_f1_disconnected" onclick="setScenario('f1_disconnected')">5. Disconnect F1</button>
     <button id="sc_all_down" onclick="setScenario('all_down')">6. All Fog Down</button>
-    <button class="action-btn" onclick="injectBurst()">+ Burst Traffic</button>
     <button class="action-btn" onclick="sendMockPacket()">+ 1 Test Packet</button>
   </div>
 
@@ -647,14 +646,6 @@ async function setScenario(sc) {
   await fetch('/api/v1/scenario', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({scenario: sc})
-  });
-  refreshState();
-}
-
-async function injectBurst() {
-  await fetch('/api/v1/scenario', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({action: 'burst'})
   });
   refreshState();
 }

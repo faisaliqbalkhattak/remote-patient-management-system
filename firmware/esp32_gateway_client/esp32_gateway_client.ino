@@ -40,9 +40,9 @@
 // ==============================================================================
 // 1. USER NETWORK & GATEWAY CONFIGURATION (EDIT THESE 3 LINES)
 // ==============================================================================
-const char* WIFI_SSID        = "Redmi Note 12";
-const char* WIFI_PASSWORD    = "Galaxy A03";
-const char* GATEWAY_ENDPOINT = "http://10.202.36.234:8080/api/v1/telemetry/request";
+const char* WIFI_SSID        = "SSID";
+const char* WIFI_PASSWORD    = "Password";
+const char* GATEWAY_ENDPOINT = "http://your Ip:8080/api/v1/telemetry/request";
 
 const char* DEVICE_ID        = "ESP32S3-BED-04";
 const char* PATIENT_ID       = "PATIENT-8812";

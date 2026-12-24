@@ -20,6 +20,15 @@ Complete electrical specifications and diagrams are detailed in [HARDWARE_PINOUT
 
 ---
 
+
+## Some pictures from the interface
+
+![Biomedical engineer interface](Pictures/Biomedical%20engineer%20interface.png)
+
+![Packets sent by ESP](Pictures/packets%20sent%20by%20esp.png)
+
+![Server running in VS Code](Pictures/server%20running%20in%20VS%20code.png)
+
 ## 📁 Repository Structure
 
 ```
